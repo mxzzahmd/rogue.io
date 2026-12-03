@@ -97,4 +97,678 @@ const ITEMS = {
     blaster: { id: 'blaster', name: 'Pulse Blaster', type: 'weapon', maxLvl: 5, evoWith: 'cooldown', evoName: 'Gatling Beam', desc: 'Fires fast energy bolts at nearest targets.' },
     blades:  { id: 'blades',  name: 'Orbit Blades',  type: 'weapon', maxLvl: 5, evoWith: 'area',     evoName: 'Vortex Saw',   desc: 'Spinning rectangular blades knock back foes.' },
     nova:    { id: 'nova',    name: 'Shockwave',     type: 'weapon', maxLvl: 5, evoWith: 'might',    evoName: 'Supernova',    desc: 'Emits a damaging pulse ring around you.' },
-    laser:   { id: 'laser',   name: 'Arc Laser',     type: 'weapon', maxLvl: 5, evoWith: 'speed',    evoName: 'Railgun',      desc: '
+    laser:   { id: 'laser',   name: 'Arc Laser',     type: 'weapon', maxLvl: 5, evoWith: 'speed',    evoName: 'Railgun',      desc: 'Piercing rectangular beam with a neon trail.' },
+    mines:   { id: 'mines',   name: 'Plasma Mine',   type: 'weapon', maxLvl: 5, evoWith: 'might',    evoName: 'Cluster Mine', desc: 'Drops explosive landmines on the ground.' },
+    daggers: { id: 'daggers', name: 'Chain Dagger',  type: 'weapon', maxLvl: 5, evoWith: 'cooldown', evoName: 'Storm Kunai',  desc: 'Throws daggers that ricochet between enemies.' },
+    
+    // Passives
+    cooldown:{ id: 'cooldown',name: 'Overclock',     type: 'passive', maxLvl: 5, desc: '+12% Attack Speed per level.' },
+    area:    { id: 'area',    name: 'Amplifier',     type: 'passive', maxLvl: 5, desc: '+15% Weapon Size & Range per level.' },
+    might:   { id: 'might',   name: 'Power Core',    type: 'passive', maxLvl: 5, desc: '+15% Base Damage per level.' },
+    speed:   { id: 'speed',   name: 'Thrusters',     type: 'passive', maxLvl: 5, desc: '+12% Movement Speed per level.' },
+    magnet:  { id: 'magnet',  name: 'Attractor',     type: 'passive', maxLvl: 5, desc: '+35% XP/Health Pickup Radius per level.' }
+};
+
+// ==========================================
+// 3. ENGINE STATE & SETUP
+// ==========================================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let width, height;
+
+function resize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+let gameState = 'START';
+let lastTime = 0, gameTime = 0, kills = 0;
+let spawnTimer = 0, eventTimer = 0, healthSpawnTimer = 0;
+let player, enemies, projectiles, gems, healthGems, minesList, effects, floatingTexts, trailParticles;
+
+function resetGame() {
+    player = {
+        x: 0, y: 0, radius: 14,
+        hp: 100, maxHp: 100,
+        baseSpeed: 210,
+        xp: 0, level: 1, nextXp: 15,
+        weapons: { blaster: { lvl: 1, evo: false, cd: 0 } },
+        passives: {},
+        bladeAngle: 0
+    };
+    enemies = [];
+    projectiles = [];
+    gems = [];
+    healthGems = [];
+    minesList = [];
+    effects = [];
+    floatingTexts = [];
+    trailParticles = [];
+    gameTime = 0;
+    kills = 0;
+    spawnTimer = 0;
+    eventTimer = 45;
+    healthSpawnTimer = 15;
+    updateHUD();
+}
+
+// ==========================================
+// 4. INPUT HANDLING
+// ==========================================
+const keys = {};
+window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+let touchActive = false, touchOrigin = {x:0, y:0}, touchCurrent = {x:0, y:0};
+canvas.addEventListener('touchstart', e => {
+    touchActive = true;
+    touchOrigin = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    touchCurrent = { ...touchOrigin };
+});
+canvas.addEventListener('touchmove', e => {
+    if (!touchActive) return;
+    touchCurrent = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+});
+canvas.addEventListener('touchend', () => touchActive = false);
+
+function getMoveVector() {
+    let dx = 0, dy = 0;
+    if (keys['w'] || keys['arrowup']) dy -= 1;
+    if (keys['s'] || keys['arrowdown']) dy += 1;
+    if (keys['a'] || keys['arrowleft']) dx -= 1;
+    if (keys['d'] || keys['arrowright']) dx += 1;
+
+    if (touchActive) {
+        const tdx = touchCurrent.x - touchOrigin.x;
+        const tdy = touchCurrent.y - touchOrigin.y;
+        const dist = Math.hypot(tdx, tdy);
+        if (dist > 10) { dx = tdx / dist; dy = tdy / dist; }
+    } else if (dx !== 0 || dy !== 0) {
+        const len = Math.hypot(dx, dy);
+        dx /= len; dy /= len;
+    }
+    return { x: dx, y: dy };
+}
+
+function getStat(type) {
+    const p = player.passives;
+    if (type === 'might') return 1 + (p.might || 0) * 0.15;
+    if (type === 'cooldown') return Math.pow(0.88, p.cooldown || 0);
+    if (type === 'area') return 1 + (p.area || 0) * 0.15;
+    if (type === 'speed') return player.baseSpeed * (1 + (p.speed || 0) * 0.12);
+    if (type === 'magnet') return 75 * (1 + (p.magnet || 0) * 0.35);
+    return 1;
+}
+
+// ==========================================
+// 5. MAIN GAME LOOP
+// ==========================================
+function startGame() {
+    resetGame();
+    document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden'));
+    document.getElementById('hud').classList.remove('hidden');
+    gameState = 'PLAYING';
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+}
+
+function loop(now) {
+    if (gameState !== 'PLAYING') return;
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+}
+
+function update(dt) {
+    gameTime += dt;
+
+    // Movement
+    const move = getMoveVector();
+    const spd = getStat('speed');
+    player.x += move.x * spd * dt;
+    player.y += move.y * spd * dt;
+
+    // Spawning Enemies
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+        const difficulty = 1 + gameTime / 45;
+        spawnTimer = Math.max(0.18, 1.1 / difficulty);
+        spawnEnemy(difficulty);
+    }
+
+    // Health Gem Spawner
+    healthSpawnTimer -= dt;
+    if (healthSpawnTimer <= 0) {
+        healthSpawnTimer = 22;
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 100 + Math.random() * 200;
+        healthGems.push({ x: player.x + Math.cos(ang) * dist, y: player.y + Math.sin(ang) * dist });
+    }
+
+    eventTimer -= dt;
+    if (eventTimer <= 0) {
+        eventTimer = 60;
+        spawnEncircleRing();
+    }
+
+    // Weapons & Combat
+    updateWeapons(dt);
+
+    // Update Projectiles & Laser Trails
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+
+        if (p.isLaser) {
+            trailParticles.push({ x: p.x, y: p.y, color: p.color, life: 0.2, maxLife: 0.2 });
+        }
+
+        if (p.life <= 0) { projectiles.splice(i, 1); continue; }
+
+        for (let j = enemies.length - 1; j >= 0; j--) {
+            const e = enemies[j];
+            if (p.hitList.has(e)) continue;
+            if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius) {
+                damageEnemy(e, p.dmg, p.vx * 0.08, p.vy * 0.08);
+                p.hitList.add(e);
+                if (p.bounceCount && p.bounceCount > 0) {
+                    p.bounceCount--;
+                    const nextE = getNearestEnemy(p.x, p.y, p.hitList);
+                    if (nextE) {
+                        const ang = Math.atan2(nextE.y - p.y, nextE.x - p.x);
+                        p.vx = Math.cos(ang) * 700;
+                        p.vy = Math.sin(ang) * 700;
+                    } else {
+                        projectiles.splice(i, 1); break;
+                    }
+                } else if (!p.pierce) {
+                    projectiles.splice(i, 1); break;
+                }
+            }
+        }
+    }
+
+    // Update Plasma Mines
+    for (let i = minesList.length - 1; i >= 0; i--) {
+        const m = minesList[i];
+        m.timer -= dt;
+        if (m.timer <= 0) {
+            effects.push({ type: 'ring', x: m.x, y: m.y, r: m.radius, life: 0.25, maxLife: 0.25, color: '#ffaa00' });
+            enemies.forEach(e => {
+                if (Math.hypot(m.x - e.x, m.y - e.y) <= m.radius + e.radius) {
+                    damageEnemy(e, m.dmg, 0, 0);
+                }
+            });
+            minesList.splice(i, 1);
+        }
+    }
+
+    // Update Enemies
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        const ang = Math.atan2(player.y - e.y, player.x - e.x);
+        e.x += Math.cos(ang) * e.speed * dt;
+        e.y += Math.sin(ang) * e.speed * dt;
+
+        if (Math.hypot(player.x - e.x, player.y - e.y) < player.radius + e.radius) {
+            player.hp -= e.dmg * dt;
+            if (player.hp <= 0) { endGame(); return; }
+        }
+    }
+
+    // Update Gems & Magnet
+    const magRadius = getStat('magnet');
+    for (let i = gems.length - 1; i >= 0; i--) {
+        const g = gems[i];
+        const dist = Math.hypot(player.x - g.x, player.y - g.y);
+        if (dist < magRadius) {
+            const ang = Math.atan2(player.y - g.y, player.x - g.x);
+            g.x += Math.cos(ang) * 480 * dt;
+            g.y += Math.sin(ang) * 480 * dt;
+        }
+        if (dist < player.radius + 8) {
+            player.xp += g.val;
+            gems.splice(i, 1);
+            if (player.xp >= player.nextXp) triggerLevelUp();
+        }
+    }
+
+    for (let i = healthGems.length - 1; i >= 0; i--) {
+        const h = healthGems[i];
+        const dist = Math.hypot(player.x - h.x, player.y - h.y);
+        if (dist < magRadius) {
+            const ang = Math.atan2(player.y - h.y, player.x - h.x);
+            h.x += Math.cos(ang) * 480 * dt;
+            h.y += Math.sin(ang) * 480 * dt;
+        }
+        if (dist < player.radius + 8) {
+            player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.3);
+            floatingTexts.push({ x: player.x, y: player.y - 20, text: '+HEALTH', color: '#2ed573', life: 0.6 });
+            healthGems.splice(i, 1);
+        }
+    }
+
+    effects = effects.filter(ef => (ef.life -= dt) > 0);
+    trailParticles = trailParticles.filter(tp => (tp.life -= dt) > 0);
+    floatingTexts.forEach(ft => { ft.y -= 25 * dt; ft.life -= dt; });
+    floatingTexts = floatingTexts.filter(ft => ft.life > 0);
+
+    updateHUD();
+}
+
+// ==========================================
+// 6. WEAPON MECHANICS
+// ==========================================
+function updateWeapons(dt) {
+    const might = getStat('might');
+    const cdMult = getStat('cooldown');
+    const area = getStat('area');
+
+    // 1. Pulse Blaster
+    if (player.weapons.blaster) {
+        const w = player.weapons.blaster;
+        w.cd -= dt;
+        if (w.cd <= 0 && enemies.length > 0) {
+            w.cd = (w.evo ? 0.14 : Math.max(0.3, 0.9 - w.lvl * 0.1)) * cdMult;
+            const target = getNearestEnemy(player.x, player.y);
+            if (target) {
+                const ang = Math.atan2(target.y - player.y, target.x - player.x);
+                projectiles.push({
+                    x: player.x, y: player.y,
+                    vx: Math.cos(ang) * 580, vy: Math.sin(ang) * 580,
+                    radius: (w.evo ? 7 : 5) * area,
+                    dmg: (w.evo ? 26 : 14 + w.lvl * 4) * might,
+                    life: 1.5, pierce: w.evo, color: w.evo ? '#ffaa00' : '#00d2ff',
+                    hitList: new Set()
+                });
+            }
+        }
+    }
+
+    // 2. Orbit Blades (Rectangular)
+    if (player.weapons.blades) {
+        const w = player.weapons.blades;
+        player.bladeAngle += (w.evo ? 5.5 : 2.8 + w.lvl * 0.3) * dt;
+        const count = w.evo ? 5 : Math.min(4, 1 + Math.floor(w.lvl / 2));
+        const orbitDist = (w.evo ? 95 : 75) * area;
+        const dmg = (w.evo ? 22 : 10 + w.lvl * 3) * might;
+
+        for (let b = 0; b < count; b++) {
+            const ang = player.bladeAngle + (Math.PI * 2 / count) * b;
+            const bx = player.x + Math.cos(ang) * orbitDist;
+            const by = player.y + Math.sin(ang) * orbitDist;
+
+            enemies.forEach(e => {
+                if ((!e.bladeImmunity || e.bladeImmunity <= 0) && Math.hypot(bx - e.x, by - e.y) < 20 * area + e.radius) {
+                    const kbAng = Math.atan2(e.y - player.y, e.x - player.x);
+                    damageEnemy(e, dmg, Math.cos(kbAng) * 180, Math.sin(kbAng) * 180);
+                    e.bladeImmunity = 0.25;
+                }
+            });
+        }
+        enemies.forEach(e => { if (e.bladeImmunity > 0) e.bladeImmunity -= dt; });
+    }
+
+    // 3. Shockwave
+    if (player.weapons.nova) {
+        const w = player.weapons.nova;
+        w.cd -= dt;
+        if (w.cd <= 0) {
+            w.cd = (w.evo ? 1.4 : Math.max(1.8, 3.2 - w.lvl * 0.25)) * cdMult;
+            const maxR = (w.evo ? 190 : 110 + w.lvl * 15) * area;
+            const dmg = (w.evo ? 45 : 18 + w.lvl * 6) * might;
+            effects.push({ type: 'ring', x: player.x, y: player.y, r: maxR, life: 0.3, maxLife: 0.3, color: w.evo ? '#ff5500' : '#a55eea' });
+            enemies.forEach(e => {
+                if (Math.hypot(player.x - e.x, player.y - e.y) <= maxR + e.radius) {
+                    const kb = Math.atan2(e.y - player.y, e.x - player.x);
+                    damageEnemy(e, dmg, Math.cos(kb) * 120, Math.sin(kb) * 120);
+                }
+            });
+        }
+    }
+
+    // 4. Arc Laser (Rectangular with trail)
+    if (player.weapons.laser) {
+        const w = player.weapons.laser;
+        w.cd -= dt;
+        if (w.cd <= 0 && enemies.length > 0) {
+            w.cd = (w.evo ? 0.9 : Math.max(1.2, 2.4 - w.lvl * 0.2)) * cdMult;
+            const target = enemies[Math.floor(Math.random() * enemies.length)];
+            const ang = Math.atan2(target.y - player.y, target.x - player.x);
+            projectiles.push({
+                x: player.x, y: player.y,
+                vx: Math.cos(ang) * 1100, vy: Math.sin(ang) * 1100,
+                radius: (w.evo ? 12 : 7) * area,
+                dmg: (w.evo ? 65 : 24 + w.lvl * 8) * might,
+                life: 0.8, pierce: true, isLaser: true, angle: ang,
+                color: w.evo ? '#ff2e63' : '#2ed573',
+                hitList: new Set()
+            });
+        }
+    }
+
+    // 5. Plasma Mine
+    if (player.weapons.mines) {
+        const w = player.weapons.mines;
+        w.cd -= dt;
+        if (w.cd <= 0) {
+            w.cd = (w.evo ? 1.2 : Math.max(1.5, 3.0 - w.lvl * 0.3)) * cdMult;
+            minesList.push({
+                x: player.x + (Math.random() - 0.5) * 60,
+                y: player.y + (Math.random() - 0.5) * 60,
+                radius: (w.evo ? 100 : 70) * area,
+                dmg: (w.evo ? 55 : 20 + w.lvl * 7) * might,
+                timer: 1.5
+            });
+        }
+    }
+
+    // 6. Chain Dagger
+    if (player.weapons.daggers) {
+        const w = player.weapons.daggers;
+        w.cd -= dt;
+        if (w.cd <= 0 && enemies.length > 0) {
+            w.cd = (w.evo ? 0.35 : Math.max(0.5, 1.1 - w.lvl * 0.1)) * cdMult;
+            const target = getNearestEnemy(player.x, player.y);
+            if (target) {
+                const ang = Math.atan2(target.y - player.y, target.x - player.x);
+                projectiles.push({
+                    x: player.x, y: player.y,
+                    vx: Math.cos(ang) * 700, vy: Math.sin(ang) * 700,
+                    radius: 6 * area,
+                    dmg: (w.evo ? 32 : 12 + w.lvl * 4) * might,
+                    life: 1.2, bounceCount: w.evo ? 5 : 2, color: w.evo ? '#9b59b6' : '#f1c40f',
+                    hitList: new Set()
+                });
+            }
+        }
+    }
+}
+
+// ==========================================
+// 7. SPAWNING & COMBAT HELPERS
+// ==========================================
+function spawnEnemy(difficulty) {
+    const ang = Math.random() * Math.PI * 2;
+    const dist = Math.hypot(width, height) * 0.55 + 40;
+    const isTank = Math.random() < Math.min(0.25, gameTime / 300);
+
+    enemies.push({
+        x: player.x + Math.cos(ang) * dist,
+        y: player.y + Math.sin(ang) * dist,
+        radius: isTank ? 22 : 12,
+        hp: (isTank ? 95 : 18) * difficulty,
+        maxHp: (isTank ? 95 : 18) * difficulty,
+        speed: isTank ? 55 : 85 + Math.random() * 25,
+        dmg: isTank ? 22 : 12,
+        xp: isTank ? 12 : 3,
+        color: isTank ? '#ff6b81' : '#ff4757'
+    });
+}
+
+function spawnEncircleRing() {
+    const count = 28;
+    const dist = Math.max(width, height) * 0.55;
+    for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 / count) * i;
+        enemies.push({
+            x: player.x + Math.cos(ang) * dist,
+            y: player.y + Math.sin(ang) * dist,
+            radius: 11, hp: 16 * (1 + gameTime / 60), maxHp: 16,
+            speed: 95, dmg: 12, xp: 4, color: '#ffa502'
+        });
+    }
+}
+
+function getNearestEnemy(x, y, exclude = new Set()) {
+    let best = null, bestDist = Infinity;
+    for (const e of enemies) {
+        if (exclude.has(e)) continue;
+        const d = Math.hypot(e.x - x, e.y - y);
+        if (d < bestDist) { bestDist = d; best = e; }
+    }
+    return best;
+}
+
+function damageEnemy(e, amount, kbx = 0, kby = 0) {
+    e.hp -= amount;
+    e.x += kbx * 0.15;
+    e.y += kby * 0.15;
+    floatingTexts.push({ x: e.x, y: e.y - 10, text: Math.round(amount), color: '#fff', life: 0.45 });
+
+    if (e.hp <= 0) {
+        const idx = enemies.indexOf(e);
+        if (idx > -1) {
+            enemies.splice(idx, 1);
+            kills++;
+            gems.push({ x: e.x, y: e.y, val: e.xp, color: e.xp > 5 ? '#ffaa00' : '#00d2ff' });
+        }
+    }
+}
+
+// ==========================================
+// 8. PROGRESSION & DRAFTING
+// ==========================================
+function triggerLevelUp() {
+    gameState = 'LEVELUP';
+    player.xp -= player.nextXp;
+    player.level++;
+    player.nextXp = Math.floor(player.nextXp * 1.32) + 8;
+
+    const pool = [];
+    for (const key in ITEMS) {
+        const item = ITEMS[key];
+        if (item.type === 'weapon') {
+            const owned = player.weapons[key];
+            if (!owned && Object.keys(player.weapons).length < 4) {
+                pool.push({ id: key, action: 'new', title: item.name, tag: 'NEW WEAPON', desc: item.desc });
+            } else if (owned && !owned.evo) {
+                if (owned.lvl < item.maxLvl) {
+                    pool.push({ id: key, action: 'upgrade', title: `${item.name} (Lvl ${owned.lvl + 1})`, tag: 'WEAPON UPGRADE', desc: 'Increases stats.' });
+                } else if (player.passives[item.evoWith]) {
+                    pool.push({ id: key, action: 'evolve', title: item.evoName, tag: '★ EVOLUTION ★', desc: `Evolves ${item.name}!`, evo: true });
+                }
+            }
+        } else {
+            const lvl = player.passives[key] || 0;
+            if (lvl === 0 && Object.keys(player.passives).length < 4) {
+                pool.push({ id: key, action: 'passive', title: `${item.name} (Lvl 1)`, tag: 'NEW PASSIVE', desc: item.desc });
+            } else if (lvl > 0 && lvl < item.maxLvl) {
+                pool.push({ id: key, action: 'passive', title: `${item.name} (Lvl ${lvl + 1})`, tag: 'PASSIVE UPGRADE', desc: item.desc });
+            }
+        }
+    }
+
+    if (pool.length === 0) {
+        pool.push({ id: 'heal', action: 'heal', title: 'Emergency Repair', tag: 'RESTORE', desc: 'Restores 50% Max HP.' });
+    }
+
+    pool.sort(() => Math.random() - 0.5);
+    const choices = pool.slice(0, 3);
+
+    const container = document.getElementById('cards-container');
+    container.innerHTML = '';
+    choices.forEach(c => {
+        const card = document.createElement('div');
+        card.className = 'card' + (c.evo ? ' evo-card' : '');
+        card.innerHTML = `<div class="card-tag">${c.tag}</div><h3>${c.title}</h3><p>${c.desc}</p>`;
+        card.onclick = () => selectUpgrade(c);
+        container.appendChild(card);
+    });
+
+    document.getElementById('levelup-screen').classList.remove('hidden');
+}
+
+function selectUpgrade(choice) {
+    if (choice.action === 'new') player.weapons[choice.id] = { lvl: 1, evo: false, cd: 0 };
+    if (choice.action === 'upgrade') player.weapons[choice.id].lvl++;
+    if (choice.action === 'evolve') player.weapons[choice.id].evo = true;
+    if (choice.action === 'passive') player.passives[choice.id] = (player.passives[choice.id] || 0) + 1;
+    if (choice.action === 'heal') player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.5);
+
+    document.getElementById('levelup-screen').classList.add('hidden');
+    gameState = 'PLAYING';
+    lastTime = performance.now();
+    updateHUD();
+    requestAnimationFrame(loop);
+}
+
+function endGame() {
+    gameState = 'GAMEOVER';
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('gameover-screen').classList.remove('hidden');
+    document.getElementById('final-stats').innerText = `Survived: ${formatTime(gameTime)} | Level: ${player.level} | Kills: ${kills}`;
+}
+
+// ==========================================
+// 9. RENDERING
+// ==========================================
+function draw() {
+    ctx.fillStyle = '#11131a';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.translate(width / 2 - player.x, height / 2 - player.y);
+
+    // Grid
+    const gridSize = 60;
+    const startX = Math.floor((player.x - width / 2) / gridSize) * gridSize;
+    const startY = Math.floor((player.y - height / 2) / gridSize) * gridSize;
+    ctx.strokeStyle = '#1a1e2b';
+    ctx.lineWidth = 1;
+    for (let x = startX; x < player.x + width / 2; x += gridSize) {
+        ctx.beginPath(); ctx.moveTo(x, player.y - height / 2); ctx.lineTo(x, player.y + height / 2); ctx.stroke();
+    }
+    for (let y = startY; y < player.y + height / 2; y += gridSize) {
+        ctx.beginPath(); ctx.moveTo(player.x - width / 2, y); ctx.lineTo(player.x + width / 2, y); ctx.stroke();
+    }
+
+    // Gems & Health Gems
+    gems.forEach(g => {
+        ctx.fillStyle = g.color;
+        ctx.beginPath(); ctx.moveTo(g.x, g.y - 6); ctx.lineTo(g.x + 5, g.y); ctx.lineTo(g.x, g.y + 6); ctx.lineTo(g.x - 5, g.y); ctx.fill();
+    });
+    healthGems.forEach(h => {
+        ctx.fillStyle = '#2ed573';
+        ctx.beginPath(); ctx.arc(h.x, h.y, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillRect(h.x - 4, h.y - 1, 8, 2); ctx.fillRect(h.x - 1, h.y - 4, 2, 8);
+    });
+
+    // Trail Particles (Cosmetic Laser Trail)
+    trailParticles.forEach(tp => {
+        ctx.fillStyle = tp.color;
+        ctx.globalAlpha = tp.life / tp.maxLife * 0.5;
+        ctx.beginPath(); ctx.arc(tp.x, tp.y, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+    });
+
+    // Effects
+    effects.forEach(ef => {
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = ef.life / ef.maxLife;
+        ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.r * (1 - ef.life / ef.maxLife * 0.4), 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+    });
+
+    // Orbit Blades (Rectangular)
+    if (player.weapons.blades) {
+        const w = player.weapons.blades;
+        const area = getStat('area');
+        const count = w.evo ? 5 : Math.min(4, 1 + Math.floor(w.lvl / 2));
+        const orbitDist = (w.evo ? 95 : 75) * area;
+        ctx.fillStyle = w.evo ? '#ffaa00' : '#70a1ff';
+        for (let b = 0; b < count; b++) {
+            const ang = player.bladeAngle + (Math.PI * 2 / count) * b;
+            ctx.save();
+            ctx.translate(player.x + Math.cos(ang) * orbitDist, player.y + Math.sin(ang) * orbitDist);
+            ctx.rotate(ang + Math.PI / 2);
+            ctx.fillRect(-6 * area, -14 * area, 12 * area, 28 * area);
+            ctx.restore();
+        }
+    }
+
+    // Plasma Mines
+    minesList.forEach(m => {
+        ctx.fillStyle = 'rgba(255, 170, 0, 0.3)';
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffaa00';
+        ctx.beginPath(); ctx.arc(m.x, m.y, 6, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Enemies
+    enemies.forEach(e => {
+        ctx.fillStyle = e.color;
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Projectiles (Rectangular Lasers / Circular Projectiles)
+    projectiles.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        if (p.isLaser) {
+            ctx.rotate(p.angle);
+            ctx.fillRect(-16, -p.radius, 32, p.radius * 2);
+        } else {
+            ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+    });
+
+    // Player
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2); ctx.fill();
+
+    // HP Bar
+    ctx.fillStyle = '#333'; ctx.fillRect(player.x - 18, player.y + 20, 36, 5);
+    ctx.fillStyle = '#2ed573'; ctx.fillRect(player.x - 18, player.y + 20, 36 * Math.max(0, player.hp / player.maxHp), 5);
+
+    // Floating Numbers
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    floatingTexts.forEach(ft => {
+        ctx.fillStyle = ft.color || '#fff';
+        ctx.fillText(ft.text, ft.x, ft.y);
+    });
+
+    ctx.restore();
+}
+
+function formatTime(sec) {
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = Math.floor(sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+}
+
+function updateHUD() {
+    document.getElementById('xp-bar').style.width = `${(player.xp / player.nextXp) * 100}%`;
+    document.getElementById('lvl-display').innerText = `LVL ${player.level}`;
+    document.getElementById('timer-display').innerText = formatTime(gameTime);
+    document.getElementById('kills-display').innerText = `KILLS: ${kills}`;
+
+    const weaponLoadout = document.getElementById('weapon-loadout');
+    const passiveLoadout = document.getElementById('passive-loadout');
+    
+    weaponLoadout.innerHTML = '';
+    passiveLoadout.innerHTML = '';
+
+    for (const k in player.weapons) {
+        const w = player.weapons[k];
+        const name = w.evo ? ITEMS[k].evoName : `${ITEMS[k].name} ${w.lvl}`;
+        weaponLoadout.innerHTML += `<div class="slot ${w.evo ? 'evo' : ''}">${name}</div>`;
+    }
+    for (const k in player.passives) {
+        passiveLoadout.innerHTML += `<div class="slot">${ITEMS[k].name} ${player.passives[k]}</div>`;
+    }
+}
+</script>
+</body>
+</html>
