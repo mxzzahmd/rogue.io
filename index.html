@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Loading Game...</title>
+    <title>rogue.io</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Quantico:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-        body { background: #11131a; color: #fff; font-family: 'Quantico', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow: hidden; }
+        body { background: #11131a; color: #fff; font-family: 'Quantico', sans-serif; overflow: hidden; }
         canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
         
         /* HUD */
@@ -75,7 +75,7 @@
 
     <!-- Start Screen -->
     <div id="start-screen" class="overlay">
-        <h1 id="game-title-heading">CORE SURVIVOR</h1>
+        <h1 id="game-title-heading">rogue.io</h1>
         <p>Move with <b>WASD / Arrow Keys</b> or <b>Touch & Drag</b>.<br>Collect XP and Health gems, draft tactical abilities, and evolve max-level weapons!</p>
         <button class="primary-btn" onclick="startGame()">START RUN</button>
     </div>
@@ -101,24 +101,15 @@
     </div>
 
 <script>
-// ==========================================
-// 1. CONFIGURATION (RENAME HERE)
-// ==========================================
 const GAME_TITLE = "rogue.io"; 
 document.title = GAME_TITLE;
 document.getElementById('game-title-heading').innerText = GAME_TITLE;
 
-// ==========================================
-// 2. ASSET LOADER (CUSTOM TEXTURES/SPRITES)
-// ==========================================
 const assets = {
     player: { img: new Image(), loaded: false },
     background: { img: new Image(), loaded: false }
 };
 
-// ==========================================
-// 3. GAME DATA (6 WEAPONS & 5 PASSIVES)
-// ==========================================
 const ITEMS = {
     blaster: { id: 'blaster', name: 'Pulse Blaster', type: 'weapon', maxLvl: 5, evoWith: 'cooldown', evoName: 'Gatling Beam', desc: 'Fires fast energy bolts at nearest targets.' },
     blades:  { id: 'blades',  name: 'Orbit Blades',  type: 'weapon', maxLvl: 5, evoWith: 'area',     evoName: 'Vortex Saw',   desc: 'Spinning rectangular blades knock back foes.' },
@@ -134,9 +125,6 @@ const ITEMS = {
     magnet:  { id: 'magnet',  name: 'Attractor',     type: 'passive', maxLvl: 5, desc: '+35% XP/Health Pickup Radius per level.' }
 };
 
-// ==========================================
-// 4. ENGINE STATE & SETUP
-// ==========================================
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 let width, height;
@@ -180,9 +168,6 @@ function resetGame() {
     updateHUD();
 }
 
-// ==========================================
-// 5. INPUT HANDLING & PAUSE LOGIC
-// ==========================================
 const keys = {};
 window.addEventListener('keydown', e => {
     keys[e.key.toLowerCase()] = true;
@@ -245,14 +230,7 @@ function getStat(type) {
     return 1;
 }
 
-// ==========================================
-// 6. MAIN GAME LOOP
-// ==========================================
 function startGame() {
-    AsyncResetGameAndStart();
-}
-
-function AsyncResetGameAndStart() {
     resetGame();
     document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden'));
     document.getElementById('hud').classList.remove('hidden');
@@ -376,7 +354,10 @@ function update(dt) {
         if (dist < player.radius + 8) {
             player.xp += g.val;
             gems.splice(i, 1);
-            if (player.xp >= player.nextXp) triggerLevelUp();
+            if (player.xp >= player.nextXp) {
+                triggerLevelUp();
+                return; // Exit update cycle immediately to process level up safely
+            }
         }
     }
 
@@ -403,9 +384,6 @@ function update(dt) {
     updateHUD();
 }
 
-// ==========================================
-// 7. WEAPON MECHANICS
-// ==========================================
 function updateWeapons(dt) {
     const might = getStat('might');
     const cdMult = getStat('cooldown');
@@ -526,9 +504,6 @@ function updateWeapons(dt) {
     }
 }
 
-// ==========================================
-// 8. HELPERS & SPAWNING
-// ==========================================
 function spawnEnemy(difficulty) {
     const ang = Math.random() * Math.PI * 2;
     const dist = Math.hypot(width, height) * 0.55 + 40;
@@ -587,9 +562,6 @@ function damageEnemy(e, amount, kbx = 0, kby = 0) {
     }
 }
 
-// ==========================================
-// 9. PROGRESSION & DRAFTING
-// ==========================================
 function triggerLevelUp() {
     gameState = 'LEVELUP';
     player.xp -= player.nextXp;
@@ -661,9 +633,6 @@ function endGame() {
     document.getElementById('final-stats').innerText = `Survived: ${formatTime(gameTime)} | Level: ${player.level} | Kills: ${kills}`;
 }
 
-// ==========================================
-// 10. RENDERING
-// ==========================================
 function draw() {
     ctx.fillStyle = '#11131a';
     ctx.fillRect(0, 0, width, height);
@@ -671,7 +640,6 @@ function draw() {
     ctx.save();
     ctx.translate(Math.floor(width / 2 - player.x), Math.floor(height / 2 - player.y));
 
-    // Pixel Grid Background
     const gridSize = 64;
     const startX = Math.floor((player.x - width / 2) / gridSize) * gridSize;
     const startY = Math.floor((player.y - height / 2) / gridSize) * gridSize;
@@ -752,7 +720,6 @@ function draw() {
         ctx.restore();
     });
 
-    // Player (Pixel Block Style)
     ctx.save();
     ctx.translate(Math.floor(player.x), Math.floor(player.y));
     ctx.scale(player.facing, 1);
@@ -767,7 +734,6 @@ function draw() {
     }
     ctx.restore();
 
-    // HP Bar
     ctx.fillStyle = '#333'; ctx.fillRect(Math.floor(player.x - 18), Math.floor(player.y + 20), 36, 5);
     ctx.fillStyle = '#2ed573'; ctx.fillRect(Math.floor(player.x - 18), Math.floor(player.y + 20), Math.floor(36 * Math.max(0, player.hp / player.maxHp)), 5);
 
@@ -788,7 +754,7 @@ function formatTime(sec) {
 }
 
 function updateHUD() {
-    document.getElementById('xp-bar').style.width = `${(player.xp / player.nextXp) * 100}%`;
+    document.getElementById('xp-bar').style.width = `${Math.min(100, (player.xp / player.nextXp) * 100)}%`;
     document.getElementById('lvl-display').innerText = `LVL ${player.level}`;
     document.getElementById('timer-display').innerText = formatTime(gameTime);
     document.getElementById('kills-display').innerText = `KILLS: ${kills}`;
