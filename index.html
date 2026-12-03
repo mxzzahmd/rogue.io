@@ -13,7 +13,7 @@
         canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
         
         /* HUD */
-        #hud { position: fixed; top: 0; left: 0; width: 100%; pointer-events: none; padding: 12px 20px; display: flex; flex-direction: column; gap: 6px; }
+        #hud { position: fixed; top: 0; left: 0; width: 100%; pointer-events: none; padding: 12px 20px; display: flex; flex-direction: column; gap: 6px; z-index: 5; }
         #top-bar-row { display: flex; justify-content: space-between; align-items: center; pointer-events: auto; }
         #xp-bar-container { width: 100%; height: 12px; background: #222634; border-radius: 6px; overflow: hidden; border: 2px solid #383e54; }
         #xp-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #00d2ff, #3a7bd5); transition: width 0.15s; }
@@ -115,8 +115,6 @@ const assets = {
     player: { img: new Image(), loaded: false },
     background: { img: new Image(), loaded: false }
 };
-// assets.player.img.src = 'assets/player.png';
-// assets.player.img.onload = () => { assets.player.loaded = true; };
 
 // ==========================================
 // 3. GAME DATA (6 WEAPONS & 5 PASSIVES)
@@ -251,6 +249,10 @@ function getStat(type) {
 // 6. MAIN GAME LOOP
 // ==========================================
 function startGame() {
+    AsyncResetGameAndStart();
+}
+
+function AsyncResetGameAndStart() {
     resetGame();
     document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden'));
     document.getElementById('hud').classList.remove('hidden');
@@ -635,7 +637,7 @@ function triggerLevelUp() {
         container.appendChild(card);
     });
 
-    document.getElementById('levelup-screen').classList.add('hidden');
+    document.getElementById('levelup-screen').classList.remove('hidden');
 }
 
 function selectUpgrade(choice) {
