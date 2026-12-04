@@ -118,18 +118,18 @@ document.title = GAME_TITLE;
 document.getElementById('game-title-heading').innerText = GAME_TITLE;
 
 const ITEMS = {
-    blaster: { id: 'blaster', name: 'Pulse Blaster', type: 'weapon', maxLvl: 5, evoWith: 'cooldown', evoName: 'Gatling Beam', desc: 'Fires fast energy bolts at nearest targets.' },
-    blades:  { id: 'blades',  name: 'Orbit Blades',  type: 'weapon', maxLvl: 5, evoWith: 'area',     evoName: 'Vortex Saw',   desc: 'Spinning rectangular blades knock back foes.' },
+    blaster: { id: 'blaster', name: 'Plasma Gun', type: 'weapon', maxLvl: 5, evoWith: 'cooldown', evoName: 'Gatling Beam', desc: 'Fires Plasma bolts at nearest target.' },
+    blades:  { id: 'blades',  name: 'Orbit Blades',  type: 'weapon', maxLvl: 5, evoWith: 'area',     evoName: 'Vortex Saw',   desc: 'Spinning  blades knock back foes.' },
     nova:    { id: 'nova',    name: 'Shockwave',     type: 'weapon', maxLvl: 5, evoWith: 'might',    evoName: 'Supernova',    desc: 'Emits a damaging pulse ring around you.' },
-    laser:   { id: 'laser',   name: 'Arc Laser',     type: 'weapon', maxLvl: 5, evoWith: 'speed',    evoName: 'Railgun',      desc: 'Piercing rectangular beam with a neon trail.' },
+    laser:   { id: 'laser',   name: 'Railgun',     type: 'weapon', maxLvl: 5, evoWith: 'speed',    evoName: 'Railgun',      desc: 'Piercing  beam with a neat lil neon trail.' },
     mines:   { id: 'mines',   name: 'Plasma Mine',   type: 'weapon', maxLvl: 5, evoWith: 'might',    evoName: 'Cluster Mine', desc: 'Drops explosive landmines on the ground.' },
     daggers: { id: 'daggers', name: 'Chain Dagger',  type: 'weapon', maxLvl: 5, evoWith: 'cooldown', evoName: 'Storm Kunai',  desc: 'Throws daggers that ricochet between enemies.' },
     
     cooldown:{ id: 'cooldown',name: 'Overclock',     type: 'passive', maxLvl: 5, desc: '+12% Attack Speed per level.' },
-    area:    { id: 'area',    name: 'Amplifier',     type: 'passive', maxLvl: 5, desc: '+15% Weapon Size & Range per level.' },
-    might:   { id: 'might',   name: 'Power Core',    type: 'passive', maxLvl: 5, desc: '+15% Base Damage per level.' },
+    area:    { id: 'area',    name: 'Big glock',     type: 'passive', maxLvl: 5, desc: '+15% Weapon Size & Range per level.' },
+    might:   { id: 'might',   name: 'Damgager',    type: 'passive', maxLvl: 5, desc: '+15% Base Damage per level.' },
     speed:   { id: 'speed',   name: 'Thrusters',     type: 'passive', maxLvl: 5, desc: '+12% Movement Speed per level.' },
-    magnet:  { id: 'magnet',  name: 'Attractor',     type: 'passive', maxLvl: 5, desc: '+35% XP/Health Pickup Radius per level.' }
+    magnet:  { id: 'magnet',  name: 'Magnet',     type: 'passive', maxLvl: 5, desc: '+35% XP/Health Pickup Radius per level.' }
 };
 
 /* ================================================================
